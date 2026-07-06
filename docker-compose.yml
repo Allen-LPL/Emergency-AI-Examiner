@@ -60,12 +60,14 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
       # 运行时代理: pyannote 加载 HF 模型 / FunASR 加载 ModelScope 都走 v2ray
       # NO_PROXY 必须涵盖 docker 内部服务名与本地回环, 否则 redis/db/api 走代理会失败
+      # api.developapi.cn (远端考核中心上报接口) 必须直连: 该域名国内可直达,
+      # 若走 v2ray 则代理容器一挂 (如断电后未自启) 上报就全部 Connection refused 静默丢失
       - HTTP_PROXY=http://172.17.0.1:10809
       - HTTPS_PROXY=http://172.17.0.1:10809
       - http_proxy=http://172.17.0.1:10809
       - https_proxy=http://172.17.0.1:10809
-      - NO_PROXY=localhost,127.0.0.1,db,redis,api,frontend,examiner_db,examiner_redis,examiner_api,examiner_frontend,modelscope.cn,modelscope.com,whisper-api,funasr,celery_worker,flower
-      - no_proxy=localhost,127.0.0.1,db,redis,api,frontend,examiner_db,examiner_redis,examiner_api,examiner_frontend,modelscope.cn,modelscope.com,whisper-api,funasr,celery_worker,flower
+      - NO_PROXY=localhost,127.0.0.1,db,redis,api,frontend,examiner_db,examiner_redis,examiner_api,examiner_frontend,modelscope.cn,modelscope.com,whisper-api,funasr,celery_worker,flower,api.developapi.cn
+      - no_proxy=localhost,127.0.0.1,db,redis,api,frontend,examiner_db,examiner_redis,examiner_api,examiner_frontend,modelscope.cn,modelscope.com,whisper-api,funasr,celery_worker,flower,api.developapi.cn
     # celery_worker 同样绑定到宿主机 uploads / outputs, 与 api 容器共享读写
     # model_cache 仍使用命名卷, 用于缓存 HuggingFace / Ultralytics 等模型权重
     volumes:
