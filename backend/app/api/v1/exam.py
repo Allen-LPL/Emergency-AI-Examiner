@@ -86,6 +86,14 @@ async def upload_exam(
     db: AsyncSession = Depends(get_async_db),
 ):
     """合并上传接口 - 视频文件 + 设备码 + CPR 指标(可选)一次性上报。"""
+    # [流转] ① 请求到达: 设备端一旦发起上传即落此日志, 便于确认"设备究竟有没有打到后端".
+    # 排查设备侧"上传失败"时, 先 grep 此行: 有 -> 请求已到后端, 往下看后续阶段;
+    # 无 -> 卡在设备网络 / nginx (client_max_body_size / 超时), 请求根本没进 FastAPI.
+    logger.info(
+        f"[流转] ① 上传请求到达: device_code={device_code}, "
+        f"filename={file.filename!r}, has_metrics={bool(metrics and metrics.strip())}"
+    )
+
     # 校验文件扩展名
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -132,8 +140,9 @@ async def upload_exam(
     with open(file_path, "wb") as f:
         f.write(content)
 
+    # [流转] ② 落盘完成: 视频字节已完整写入宿主机共享目录 (api/worker 同挂载)
     logger.info(
-        f"[上传] 视频已写入磁盘: path={file_path}, size={size_mb:.2f}MB, "
+        f"[流转] ② 视频落盘完成: path={file_path}, size={size_mb:.2f}MB, "
         f"device_code={device_code}, original_name={file.filename}"
     )
 
@@ -145,7 +154,13 @@ async def upload_exam(
     if metrics_payload is not None:
         await exam_service.upsert_cpr_metrics(db, exam.id, device_code, metrics_payload)
         metrics_received = True
-        logger.info(f"[上传] 已写入 cpr_metrics: exam_id={exam.id}")
+        logger.info(f"[流转] 已写入 cpr_metrics: exam_id={exam.id}")
+
+    # [流转] ③ 考试记录已建 (尚未 commit, 下方 commit 后才对 worker 可见)
+    logger.info(
+        f"[流转] ③ 考试记录已创建: exam_id={exam.id}, device_code={device_code}, "
+        f"metrics_received={metrics_received}"
+    )
 
     # 关键: 必须先 commit 再派发 Celery, 否则 worker 空闲时会在 API 事务提交前
     # 执行 SELECT 而查不到 exam 行, 报 "数据库未找到考试记录, 任务终止".
@@ -153,14 +168,33 @@ async def upload_exam(
     # 仅几毫秒, 早于 get_async_db 在 yield 之后的 commit 窗口.
     await db.commit()
 
-    # 派发 Celery 任务 - 此时 exam 已落库, worker 端必然可见
-    task = process_exam_task.delay(exam.id, str(file_path))
+    # [流转] ④ 派发 Celery 任务 - 此时 exam 已落库, worker 端必然可见.
+    # ★ 关键兜底: broker(Redis) 不可用时 .delay() 会抛 kombu.OperationalError
+    #   (典型: Redis 被外部误连改了 requirepass -> "Authentication required"; 或 broker 宕机).
+    #   历史故障即因未兜底: 异常裸奔成 HTTP 500, 设备只看到"上传失败", 且 exam 行已 commit
+    #   滞留成 pending 孤儿永不处理. 这里显式 try/except: 记明确业务日志 + 置 failed +
+    #   回执 503(可重试), 让设备明白"视频已存但没进队列, 稍后重试", 而非一坨栈的 500.
+    try:
+        task = process_exam_task.delay(exam.id, str(file_path))
+    except Exception as exc:
+        logger.exception(
+            f"[流转] ✗④ Celery 派发失败, 视频已落盘但未能进入解析队列: "
+            f"exam_id={exam.id}, device_code={device_code}, err={exc}"
+        )
+        exam.status = "failed"
+        exam.error_message = f"任务队列不可用, Celery 派发失败: {exc}"[:500]
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="任务队列暂不可用, 视频已保存但未进入解析队列, 请稍后重试上传",
+        ) from exc
+
     exam.task_id = task.id
     exam.status = "pending"
     await db.flush()
 
     logger.info(
-        f"[上传] 已派发 Celery 任务: exam_id={exam.id}, task_id={task.id}, "
+        f"[流转] ④ Celery 已派发, 进入解析队列: exam_id={exam.id}, task_id={task.id}, "
         f"device_code={device_code}, metrics_received={metrics_received}"
     )
 

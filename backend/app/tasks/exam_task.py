@@ -26,7 +26,9 @@ def process_exam_task(self, exam_id: int, video_path: str):
         3. 把事件、评分明细、标注视频路径写回数据库
         4. 任意阶段异常都会回滚事务、记录中文堆栈, 并交给 Celery 重试
     """
-    logger.info(f"[考试 {exam_id}] 开始处理视频: {video_path}")
+    # [流转] ⑤ worker 接单: 任务已从 broker 出队进入解析. 与上传侧 "[流转] ④ 已派发"
+    # 对应, 若④有而⑤迟迟不出现, 说明 worker 未消费 (worker 挂 / broker 队列积压).
+    logger.info(f"[流转] ⑤ worker 接单, 开始处理视频: exam_id={exam_id}, video_path={video_path}")
 
     # 入参校验: video_path 必须真实存在, 否则直接判失败 (防止 retry 浪费 GPU 时间)
     if not Path(video_path).exists():
@@ -143,7 +145,8 @@ def process_exam_task(self, exam_id: int, video_path: str):
         score_result = result.get("scores", {})
         save_exam_scores_sync(db, exam_id, score_result)
         logger.info(
-            f"[考试 {exam_id}] 已写入评分明细 {len(score_result.get('items', []))} 项, "
+            f"[流转] ⑥ 评分明细已入库: exam_id={exam_id}, "
+            f"items={len(score_result.get('items', []))}, "
             f"total_score={score_result.get('total_score', 0.0)}"
         )
 
@@ -205,7 +208,7 @@ def process_exam_task(self, exam_id: int, video_path: str):
         # 数据库已落盘 status=completed; 失败仅记日志, 不影响本地任务结果.
         # 这里加一行明确的入口日志, 便于在 worker 容器日志里 grep 到调用点是否真的执行到了.
         logger.info(
-            f"[考试 {exam_id}] 进入远端考核中心上报阶段: "
+            f"[流转] ⑦ 进入远端考核中心上报阶段: exam_id={exam_id}, "
             f"device_code={report_device_code}, total_score={report_total_score}"
         )
         post_exam_evaluation_sync(
@@ -217,7 +220,7 @@ def process_exam_task(self, exam_id: int, video_path: str):
         )
 
         logger.info(
-            f"[考试 {exam_id}] 处理完成, total_score={exam.total_score}, "
+            f"[流转] ⑧ 本地流程结束: exam_id={exam_id}, total_score={exam.total_score}, "
             f"processed_video_url={exam.processed_video_url}"
         )
         return {
@@ -230,7 +233,7 @@ def process_exam_task(self, exam_id: int, video_path: str):
     except Exception as exc:
         # 主流程异常: 回滚事务, 用 logger.exception 输出完整堆栈
         db.rollback()
-        logger.exception(f"[考试 {exam_id}] 处理失败: {exc}")
+        logger.exception(f"[流转] ✗ 解析处理失败 (将回滚并交给 Celery 重试): exam_id={exam_id}, err={exc}")
 
         try:
             exam = db.query(Exam).filter(Exam.id == exam_id).first()

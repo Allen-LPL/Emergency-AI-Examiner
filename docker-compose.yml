@@ -83,8 +83,13 @@ services:
   redis:
     image: redis:7-alpine
     container_name: examiner_redis
-    ports:
-      - "6379:6379"
+    # ⚠ 不再向宿主机发布 6379: 本服务的 api/worker/flower 全部走 docker 内网名 redis:6379,
+    # 无需对外端口. 历史故障根因即此处曾 "0.0.0.0:6379" 公网裸奔且无密码 —— 同机其它项目
+    # (游选) 误连到本 redis 并改了 requirepass, 导致本服务 broker 认证失败、上传全线 500.
+    # 收敛为仅内网可达后, 外部/他项目再也无法误连或篡改本 redis. 对外的 6379 交还 pxb7-redis-1.
+    # 如需临时本机调试, 用: docker exec examiner_redis redis-cli ...
+    expose:
+      - "6379"
     restart: always
     # alpine 镜像默认 UTC 且无 tzdata, TZ 变量不一定生效, 故再挂载宿主机 /etc/localtime 兜底
     environment:
