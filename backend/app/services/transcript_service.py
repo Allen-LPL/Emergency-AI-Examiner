@@ -14,6 +14,7 @@ from typing import Any
 from loguru import logger
 
 from backend.app.models.transcript import ExamTranscript, SpeakerRoleMap
+from backend.app.services.voiceprint_service import enroll_voiceprint
 
 
 def save_audio_timeline_sync(
@@ -46,18 +47,34 @@ def save_audio_timeline_sync(
             )
         )
 
-    # 写 speaker_role_maps
+    # 写 speaker_role_maps (带来源/声纹分数/建议角色)
+    speaker_sources = audio_result.get("speaker_sources", {})
+    speaker_scores = audio_result.get("speaker_scores", {})
+    speaker_voiceprints = audio_result.get("speaker_voiceprints", {})
     for speaker, role in speaker_role_map.items():
         if not speaker or not role:
             continue
+        source = speaker_sources.get(speaker, "auto")
+        score = speaker_scores.get(speaker)
         db_session.add(
             SpeakerRoleMap(
                 exam_id=exam_id,
                 speaker=speaker,
                 role=role,
-                source="auto",
+                source=source,
+                score=score,
+                # 声纹命中时把建议角色一并落库 (供 Step 2 前端展示)
+                suggested_role=role if source == "voiceprint" else None,
             )
         )
+        # 自动回灌: 人工已确认 (source=manual) 且有声纹向量, 注册进声纹库
+        if source == "manual":
+            emb = speaker_voiceprints.get(speaker)
+            if emb:
+                try:
+                    enroll_voiceprint(db_session, emb, role, exam_id, speaker)
+                except Exception as exc:
+                    logger.warning(f"[Transcript] 声纹回灌失败 (已忽略): {exc}")
 
     db_session.flush()
     logger.info(
