@@ -25,6 +25,7 @@ def load_library_snapshot(db) -> list[dict]:
         try:
             emb = json.loads(r.embedding)
         except Exception:
+            logger.warning(f"[Voiceprint] 声纹库行 embedding 解析失败, 跳过: id={r.id}")
             continue
         snapshot.append({"role": r.role, "embedding": emb})
     logger.info(f"[Voiceprint] 载入声纹库快照: {len(snapshot)} 条")
@@ -51,6 +52,7 @@ def enroll_voiceprint(
         try:
             existing = np.asarray(json.loads(row.embedding), dtype=np.float32)
         except Exception:
+            logger.warning(f"[Voiceprint] 声纹库行 embedding 解析失败, 跳过最近邻比对: id={row.id}")
             continue
         score = cosine_similarity(vec, existing)
         if score > best_score:

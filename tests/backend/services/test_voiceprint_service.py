@@ -45,6 +45,13 @@ class VoiceprintServiceTests(unittest.TestCase):
         self.s.commit()
         self.assertEqual(self.s.query(Voiceprint).count(), 2)
 
+    def test_load_library_snapshot_skips_malformed_embedding_row(self):
+        # 脏数据: embedding 不是合法 JSON, 应被跳过而不是抛异常
+        self.s.add(Voiceprint(role="doctor", embedding="not-json", num_samples=1))
+        self.s.commit()
+        snap = load_library_snapshot(self.s)
+        self.assertEqual(snap, [])
+
     def test_load_manual_role_map(self):
         self.s.add(SpeakerRoleMap(exam_id=7, speaker="S0", role="doctor", source="manual"))
         self.s.add(SpeakerRoleMap(exam_id=7, speaker="S1", role="nurse", source="auto"))
