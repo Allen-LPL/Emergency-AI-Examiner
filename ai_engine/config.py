@@ -79,7 +79,7 @@ class AIEngineConfig(BaseSettings):
 
     # 声纹识别 (CAM++): diarization 后按 speaker 提声纹并匹配声纹库自动建议角色
     enable_voiceprint: bool = Field(
-        default=True, description="启用声纹识别自动建议角色 (失败自动降级)"
+        default=False, description="启用声纹识别自动建议角色 (Step1 默认关, 待 Step2 确认 UI 上线后经 AI_ENABLE_VOICEPRINT=true 打开; 失败自动降级)"
     )
     voiceprint_model: str = Field(
         default="iic/speech_campplus_sv_zh-cn_16k-common",

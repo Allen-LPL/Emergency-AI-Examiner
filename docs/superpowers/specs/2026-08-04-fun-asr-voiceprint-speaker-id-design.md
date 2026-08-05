@@ -85,7 +85,7 @@
 - 读写走现有 SQLAlchemy 会话；向量 JSON 序列化。
 
 ### 组件 C：管线集成（`ai_engine/audio/audio_pipeline.py` + `pipeline.py` + `config.py`）
-- `AudioPipeline` 新增 `enable_voiceprint`（默认 True）、`voiceprint_threshold`、`voiceprint_min_seconds` 等参数与 `self.voiceprint`。
+- `AudioPipeline` 新增 `enable_voiceprint`（默认关（False），待 Step 2 确认 UI 上线后经 AI_ENABLE_VOICEPRINT 打开）、`voiceprint_threshold`、`voiceprint_min_seconds` 等参数与 `self.voiceprint`。
 - 在 diarization 之后、role 绑定之前：提取每 speaker 声纹 → 调库 `match` → 得 `{speaker: (suggested_role, score)}`。
 - 结果注入 `result`：每 speaker 输出 `suggested_role` + `score` + `source`，供持久化与 Step 2 前端。
 - `config.py` 新增对应字段；`pipeline.py` 透传（同现有 funasr/whisper 透传模式）。
