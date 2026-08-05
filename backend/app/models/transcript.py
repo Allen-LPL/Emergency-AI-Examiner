@@ -7,6 +7,7 @@ SpeakerRoleMap: 每场考试每个 speaker 一行, 标记其 role 与 source (au
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -61,4 +62,10 @@ class SpeakerRoleMap(Base):
     role: Mapped[str] = mapped_column(String(32))
     # source 标识来源: auto (内容推断) / manual (人工标注) / voiceprint (声纹注册)
     source: Mapped[str] = mapped_column(String(16), default="auto")
+    # 声纹匹配 cos 分数 (非声纹来源为空)
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # 声纹建议角色 (供 Step 2 前端展示; 即便本期不渲染也先建列, 免二次迁移)
+    suggested_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 人工锁定标记 (Step 2 用)
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

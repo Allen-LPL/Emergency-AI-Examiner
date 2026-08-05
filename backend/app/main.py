@@ -10,12 +10,21 @@ from sqlalchemy import text
 from backend.app.api.v1.router import api_v1_router
 from backend.app.config import settings
 from backend.app.database import Base, async_engine
-from backend.app.models import CprMetrics, Exam, ExamEvent, ExamScore  # noqa: F401
+from backend.app.models import (  # noqa: F401
+    CprMetrics,
+    Exam,
+    ExamEvent,
+    ExamScore,
+    Voiceprint,
+)
 
 # 启动时需要补齐的列 (幂等 ALTER TABLE IF NOT EXISTS, 兼容已有部署)
 # create_all 只能建表, 无法为已存在表追加列, 这里集中收口存量库的小迁移
 _BOOTSTRAP_COLUMN_MIGRATIONS: list[str] = [
     "ALTER TABLE exams ADD COLUMN IF NOT EXISTS report_pdf_url VARCHAR(500)",
+    "ALTER TABLE speaker_role_maps ADD COLUMN IF NOT EXISTS score DOUBLE PRECISION",
+    "ALTER TABLE speaker_role_maps ADD COLUMN IF NOT EXISTS suggested_role VARCHAR(32)",
+    "ALTER TABLE speaker_role_maps ADD COLUMN IF NOT EXISTS locked BOOLEAN DEFAULT FALSE",
 ]
 
 

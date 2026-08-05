@@ -4,6 +4,7 @@ from backend.app.models.exam import Exam
 from backend.app.models.score import ExamScore
 from backend.app.models.transcript import ExamTranscript, SpeakerRoleMap
 from backend.app.models.user import User
+from backend.app.models.voiceprint import Voiceprint
 
 __all__ = [
     "User",
@@ -13,4 +14,5 @@ __all__ = [
     "CprMetrics",
     "ExamTranscript",
     "SpeakerRoleMap",
+    "Voiceprint",
 ]
