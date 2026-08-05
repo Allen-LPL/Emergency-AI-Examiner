@@ -79,7 +79,10 @@ class SpeakerRoleBinder:
         all_speakers = set(total_segments_per_speaker.keys())
         if not all_speakers:
             logger.warning("[RoleBinder] 没有有效 speaker, 返回空映射")
-            return dict(manual_map or {})
+            base = dict(manual_map or {})
+            for sp in base:
+                self.last_sources[sp] = "manual"
+            return base
 
         # 2) 用 manual_map 预占角色 (人工标注最高优先级)
         roles: dict[str, str] = {}

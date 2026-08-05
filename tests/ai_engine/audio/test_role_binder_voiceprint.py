@@ -42,6 +42,15 @@ class RoleBinderVoiceprintTests(unittest.TestCase):
         self.assertEqual(roles["SPEAKER_00"], "doctor")
         self.assertEqual(binder.last_sources["SPEAKER_00"], "auto")
 
+    def test_manual_source_recorded_when_all_speakers_falsy(self):
+        # segments 非空, 但每个 seg.speaker 都为空 → all_speakers 为空集,
+        # 走 "没有有效 speaker" 分支; manual_map 仍应被采纳且记录 source=manual
+        binder = SpeakerRoleBinder()
+        segs = [_seg("", SEGMENT_TYPE_MEDICAL_COMMAND)]
+        roles = binder.bind(segs, manual_map={"SPEAKER_00": "nurse"})
+        self.assertEqual(roles["SPEAKER_00"], "nurse")
+        self.assertEqual(binder.last_sources["SPEAKER_00"], "manual")
+
 
 if __name__ == "__main__":
     unittest.main()
