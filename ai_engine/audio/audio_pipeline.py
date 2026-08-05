@@ -49,6 +49,7 @@ from ai_engine.audio.template_matcher import TemplateMatcher
 from ai_engine.audio.text_cleaner import clean_asr_text, is_valid_text
 from ai_engine.audio.types import DiarizationSegment, SpeechSegment
 from ai_engine.audio.vad import VoiceActivityDetector, VadSegment
+from ai_engine.audio.voiceprint import VoiceprintExtractor, match_speakers
 from ai_engine.audio.whisper_http_client import WhisperHTTPClient
 
 MAX_ASR_SEGMENT_DURATION = 20.0
@@ -80,6 +81,12 @@ class AudioPipeline:
         tencent_engine_type: str = "16k_zh",
         tencent_asr_timeout: int = 600,
         tencent_hotword_id: str = "",
+        # 声纹识别: 提取器开关 / 模型 / 阈值 / 最短有效语音时长 / 库快照
+        enable_voiceprint: bool = True,
+        voiceprint_model: str = "iic/speech_campplus_sv_zh-cn_16k-common",
+        voiceprint_threshold: float = 0.5,
+        voiceprint_min_seconds: float = 3.0,
+        voiceprint_library: Optional[list[dict]] = None,
     ) -> None:
         self.sample_rate = sample_rate
         self.manual_speaker_role_map = manual_speaker_role_map
@@ -131,6 +138,19 @@ class AudioPipeline:
         elif enable_tencent_asr:
             logger.warning(
                 "[AudioPipeline] 腾讯 ASR 开关已开, 但凭证不完整, 跳过该路"
+            )
+
+        # 声纹: 提取器 (ai_engine 内, CPU) + 库快照 (backend 传入) + 阈值
+        self.enable_voiceprint = enable_voiceprint
+        self.voiceprint_threshold = voiceprint_threshold
+        self.voiceprint_library = voiceprint_library or []
+        self.voiceprint = None
+        if enable_voiceprint:
+            self.voiceprint = VoiceprintExtractor(
+                model_name=voiceprint_model,
+                device="cpu",
+                min_seconds=voiceprint_min_seconds,
+                sample_rate=sample_rate,
             )
 
         self.asr_merger = ASRMerger()
@@ -341,10 +361,14 @@ class AudioPipeline:
             f"有效={asr_success}, 无效={asr_failed}"
         )
 
+        # ------ 阶段 6.5: 声纹提取 + 匹配 (在角色绑定前) ------
+        self._last_speaker_embeddings = {}
+        voiceprint_map = self._run_voiceprint(preprocessed, cleaned_segments)
+
         # ------ 阶段 7: 角色绑定 ------
         manual_map = manual_speaker_role_map or self.manual_speaker_role_map
         speaker_role_map = self.role_binder.bind(
-            cleaned_segments, manual_map=manual_map
+            cleaned_segments, manual_map=manual_map, voiceprint_map=voiceprint_map
         )
         cleaned_segments = self.role_binder.apply_roles(
             cleaned_segments, speaker_role_map
@@ -358,6 +382,12 @@ class AudioPipeline:
             "segments": [s.to_dict() for s in cleaned_segments],
             "events": [e.to_dict() for e in events],
             "speaker_role_map": speaker_role_map,
+            "speaker_voiceprints": {
+                sp: [float(x) for x in vec]
+                for sp, vec in getattr(self, "_last_speaker_embeddings", {}).items()
+            },
+            "speaker_sources": dict(getattr(self.role_binder, "last_sources", {})),
+            "speaker_scores": dict(getattr(self.role_binder, "last_scores", {})),
             "hotwords": get_hotword_list(),
             "external_asr": {
                 "funasr_text": funasr_result.get("text", ""),
@@ -382,6 +412,33 @@ class AudioPipeline:
             f"speakers={list(speaker_role_map.keys())}"
         )
         return result
+
+    def _run_voiceprint(
+        self, audio_path: str, speech_segments: list[SpeechSegment]
+    ) -> dict[str, tuple[str, float]]:
+        """提取每 speaker 声纹并与库快照匹配, 返回 {speaker:(role,score)}.
+
+        任何失败都返回 {} 并降级, 不影响后续角色绑定与评分.
+        """
+        if not self.enable_voiceprint or self.voiceprint is None:
+            return {}
+        try:
+            self._last_speaker_embeddings = self.voiceprint.extract_for_speakers(
+                audio_path, speech_segments
+            )
+            vp_map = match_speakers(
+                self._last_speaker_embeddings,
+                self.voiceprint_library,
+                self.voiceprint_threshold,
+            )
+            logger.info(f"[AudioPipeline] 声纹建议: {vp_map}")
+            return vp_map
+        except Exception as exc:
+            logger.warning(
+                f"[AudioPipeline] 声纹环节失败 ({type(exc).__name__}), 降级: {exc}"
+            )
+            self._last_speaker_embeddings = {}
+            return {}
 
     # ------------------------------------------------------------------ #
     @staticmethod
