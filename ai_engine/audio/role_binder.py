@@ -46,15 +46,23 @@ class SpeakerRoleBinder:
         self,
         segments: list[SpeechSegment],
         manual_map: Optional[dict[str, str]] = None,
+        voiceprint_map: Optional[dict[str, tuple[str, float]]] = None,
     ) -> dict[str, str]:
         """返回 speaker_role_map: {speaker: role}.
 
         Args:
             segments: 已经填好 segment_type 的段
             manual_map: 人工 / DB 已有标注, 优先级最高
+            voiceprint_map: 声纹匹配建议 {speaker: (role, score)}, 优先级仅次于 manual_map
         """
+        # 每个 speaker 的最终来源与声纹分数, 供上层落库 source/score
+        self.last_sources: dict[str, str] = {}
+        self.last_scores: dict[str, float] = {}
         if not segments:
-            return dict(manual_map or {})
+            base = dict(manual_map or {})
+            for sp in base:
+                self.last_sources[sp] = "manual"
+            return base
 
         # 1) 收集所有 speaker, 统计每类 segment_type 的次数
         type_count_per_speaker: dict[str, Counter[str]] = {}
@@ -79,9 +87,25 @@ class SpeakerRoleBinder:
             for sp, role in manual_map.items():
                 if sp in all_speakers and role:
                     roles[sp] = role
+                    self.last_sources[sp] = "manual"
                     logger.info(
                         f"[RoleBinder] 采用人工标注: {sp} → {role}"
                     )
+
+        # 2.5) 声纹建议预占 (优先级仅次于人工): 已被 manual 占的不覆盖;
+        #      同一角色若已被占则跳过, 保证一个角色只给一个 speaker
+        if voiceprint_map:
+            for sp, (role, score) in voiceprint_map.items():
+                if sp not in all_speakers or not role:
+                    continue
+                if sp in roles:  # manual 已占
+                    continue
+                if role in roles.values():  # 该角色已被占
+                    continue
+                roles[sp] = role
+                self.last_sources[sp] = "voiceprint"
+                self.last_scores[sp] = score
+                logger.info(f"[RoleBinder] 采用声纹建议: {sp} → {role} (score={score:.4f})")
 
         # 3) 内容驱动推断剩余 speaker
         unassigned = all_speakers - set(roles.keys())
@@ -96,6 +120,7 @@ class SpeakerRoleBinder:
             )
             if picked:
                 roles[picked] = ROLE_DOCTOR
+                self.last_sources.setdefault(picked, "auto")
                 unassigned.discard(picked)
 
         # 优先级 2: driver — 比 family_inquiry 数量
@@ -108,6 +133,7 @@ class SpeakerRoleBinder:
             )
             if picked:
                 roles[picked] = ROLE_DRIVER
+                self.last_sources.setdefault(picked, "auto")
                 unassigned.discard(picked)
 
         # 优先级 3: nurse — 比 assistant_response 数量
@@ -120,6 +146,7 @@ class SpeakerRoleBinder:
             )
             if picked:
                 roles[picked] = ROLE_NURSE
+                self.last_sources.setdefault(picked, "auto")
                 unassigned.discard(picked)
 
         # 4) 兜底: 把剩余 speaker 按"还缺哪个角色"补齐, 按发言量降序分配
@@ -135,6 +162,7 @@ class SpeakerRoleBinder:
             else:
                 # 超出 3 个 speaker 的情况 (急救场景偶有), 给 unknown
                 roles[speaker] = ROLE_UNKNOWN
+            self.last_sources.setdefault(speaker, "auto")
 
         logger.info(f"[RoleBinder] 角色绑定结果: {roles}")
         for sp in sorted(all_speakers):
