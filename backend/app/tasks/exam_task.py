@@ -13,7 +13,34 @@ from backend.app.services.transcript_service import (
     dump_audio_timeline_json,
     save_audio_timeline_sync,
 )
+from backend.app.services.voiceprint_service import (
+    load_library_snapshot,
+    load_manual_role_map,
+)
 from backend.app.tasks.celery_app import celery_app
+
+
+def build_pipeline_voiceprint_args(
+    db,
+    exam_id: int,
+    _load_snapshot=load_library_snapshot,
+    _load_manual=load_manual_role_map,
+) -> dict:
+    """读声纹库快照 + 该考试 manual 映射, 组装成 process() 的声纹参数.
+
+    任一读取失败降级为空 (不阻断主流程).
+    """
+    try:
+        snapshot = _load_snapshot(db)
+    except Exception as exc:
+        logger.warning(f"[考试 {exam_id}] 读声纹库快照失败 (降级空): {exc}")
+        snapshot = []
+    try:
+        manual = _load_manual(db, exam_id)
+    except Exception as exc:
+        logger.warning(f"[考试 {exam_id}] 读 manual 映射失败 (降级空): {exc}")
+        manual = {}
+    return {"voiceprint_library": snapshot, "manual_speaker_role_map": manual}
 
 
 @celery_app.task(bind=True, max_retries=2, default_retry_delay=30)
@@ -105,7 +132,13 @@ def process_exam_task(self, exam_id: int, video_path: str):
         pipeline = ExaminationPipeline(
             config=get_ai_config(), progress_callback=_progress
         )
-        result = pipeline.process(video_path, sensor_data=sensor_dict)
+        vp_args = build_pipeline_voiceprint_args(db, exam_id)
+        result = pipeline.process(
+            video_path,
+            sensor_data=sensor_dict,
+            voiceprint_library=vp_args["voiceprint_library"],
+            manual_speaker_role_map=vp_args["manual_speaker_role_map"],
+        )
         logger.info(
             f"[考试 {exam_id}] AI 流水线返回: events={len(result.get('events', []))}, "
             f"timeline={len(result.get('timeline', []))}, "
