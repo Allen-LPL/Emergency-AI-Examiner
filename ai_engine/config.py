@@ -77,6 +77,24 @@ class AIEngineConfig(BaseSettings):
         description="启用外部 ASR (FunASR WS + Whisper HTTP) 总开关",
     )
 
+    # 声纹识别 (CAM++): diarization 后按 speaker 提声纹并匹配声纹库自动建议角色
+    enable_voiceprint: bool = Field(
+        default=False, description="启用声纹识别自动建议角色 (Step1 默认关, 待 Step2 确认 UI 上线后经 AI_ENABLE_VOICEPRINT=true 打开; 失败自动降级)"
+    )
+    voiceprint_model: str = Field(
+        default="iic/speech_campplus_sv_zh-cn_16k-common",
+        description="ModelScope CAM++ 说话人确认模型 (CPU 可跑)",
+    )
+    voiceprint_threshold: float = Field(
+        default=0.5, description="声纹匹配建议阈值 (cos >= 该值才建议角色)"
+    )
+    voiceprint_merge_threshold: float = Field(
+        default=0.85, description="回灌合并阈值 (与同角色已有声纹 cos >= 该值判为同人, 做加权平均)"
+    )
+    voiceprint_min_seconds: float = Field(
+        default=3.0, description="单 speaker 最短有效语音, 不足则不提声纹"
+    )
+
     # Tencent Cloud ASR (录音文件识别, 异步任务接口) — 与 FunASR/Whisper 解耦的第三路冗余
     enable_tencent_asr: bool = Field(
         default=True, description="是否启用腾讯云 ASR 第三路 (默认开启)"

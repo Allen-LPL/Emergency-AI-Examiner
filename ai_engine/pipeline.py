@@ -15,7 +15,13 @@ class ExaminationPipeline:
     def _report(self, progress: int, stage: str, substep: str, detail: str = ""):
         self._cb(progress=progress, stage=stage, substep=substep, detail=detail)
 
-    def process(self, video_path: str, sensor_data: dict | None = None) -> dict:
+    def process(
+        self,
+        video_path: str,
+        sensor_data: dict | None = None,
+        voiceprint_library: list | None = None,
+        manual_speaker_role_map: dict | None = None,
+    ) -> dict:
         logger.info(f"Starting examination: {video_path}")
 
         self._report(1, "preprocessing", "video_info", "提取视频信息...")
@@ -48,7 +54,9 @@ class ExaminationPipeline:
         self._cleanup_gpu()
 
         audio_events, voice_matches, transcription, audio_result = self._process_audio(
-            audio_path
+            audio_path,
+            voiceprint_library=voiceprint_library,
+            manual_speaker_role_map=manual_speaker_role_map,
         )
         transcript_events = self._build_transcript_events(transcription)
         self._cleanup_gpu()
@@ -273,7 +281,10 @@ class ExaminationPipeline:
         return events, frame_results, raw_action_events
 
     def _process_audio(
-        self, audio_path: str
+        self,
+        audio_path: str,
+        voiceprint_library: list | None = None,
+        manual_speaker_role_map: dict | None = None,
     ) -> tuple[list[dict], list[dict], list[dict], dict]:
         """音频处理管线 (新版): AudioPipeline 统一编排.
 
@@ -325,8 +336,16 @@ class ExaminationPipeline:
                 tencent_engine_type=self.config.tencent_engine_type,
                 tencent_asr_timeout=self.config.tencent_asr_timeout,
                 tencent_hotword_id=self.config.tencent_hotword_id,
+                # 声纹识别配置 (Task 4) + 声纹库快照 (由上层传入, 用于说话人角色识别)
+                enable_voiceprint=self.config.enable_voiceprint,
+                voiceprint_model=self.config.voiceprint_model,
+                voiceprint_threshold=self.config.voiceprint_threshold,
+                voiceprint_min_seconds=self.config.voiceprint_min_seconds,
+                voiceprint_library=voiceprint_library,
             )
-            audio_result = pipeline.process(audio_path)
+            audio_result = pipeline.process(
+                audio_path, manual_speaker_role_map=manual_speaker_role_map
+            )
         except Exception as exc:
             logger.exception(f"音频管线执行失败: {exc}")
             return [], [], [], {}
