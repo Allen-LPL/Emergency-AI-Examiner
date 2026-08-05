@@ -14,8 +14,6 @@ from typing import Any
 import numpy as np
 from loguru import logger
 
-from ai_engine.audio.types import SpeechSegment
-
 try:
     import soundfile as sf
 except ImportError:  # pragma: no cover

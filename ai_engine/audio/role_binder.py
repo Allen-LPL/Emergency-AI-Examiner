@@ -97,8 +97,12 @@ class SpeakerRoleBinder:
 
         # 2.5) 声纹建议预占 (优先级仅次于人工): 已被 manual 占的不覆盖;
         #      同一角色若已被占则跳过, 保证一个角色只给一个 speaker
+        #      按 score 降序遍历: 若两个 speaker 都最佳匹配同一角色, 高分优先赢得该角色,
+        #      避免结果随 dict 插入顺序而不确定
         if voiceprint_map:
-            for sp, (role, score) in voiceprint_map.items():
+            for sp, (role, score) in sorted(
+                voiceprint_map.items(), key=lambda kv: kv[1][1], reverse=True
+            ):
                 if sp not in all_speakers or not role:
                     continue
                 if sp in roles:  # manual 已占

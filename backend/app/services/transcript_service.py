@@ -70,7 +70,9 @@ def save_audio_timeline_sync(
         # 自动回灌: 人工已确认 (source=manual) 且有声纹向量, 注册进声纹库
         if source == "manual":
             emb = speaker_voiceprints.get(speaker)
-            if emb:
+            # emb 可能是 numpy 数组, 用 `if emb:` 会触发 "ambiguous truth value";
+            # 显式判 None 与长度, 对现有 list[float] 场景行为不变 (空列表仍跳过)
+            if emb is not None and len(emb):
                 try:
                     enroll_voiceprint(db_session, emb, role, exam_id, speaker)
                 except Exception as exc:

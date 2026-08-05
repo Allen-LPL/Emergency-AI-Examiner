@@ -35,6 +35,25 @@ class RoleBinderVoiceprintTests(unittest.TestCase):
         self.assertEqual(binder.last_sources["SPEAKER_00"], "voiceprint")
         self.assertAlmostEqual(binder.last_scores["SPEAKER_00"], 0.8, places=4)
 
+    def test_contested_role_goes_to_higher_score(self):
+        # 两个 speaker 都最佳匹配 doctor, 且低分 (0.6) 的在 dict 中排在高分 (0.9) 前面;
+        # 应按分数降序处理, 让 0.9 的 speaker 赢得 doctor, 0.6 的落回内容推断/兜底
+        binder = SpeakerRoleBinder()
+        segs = [
+            _seg("SPEAKER_00", SEGMENT_TYPE_MEDICAL_COMMAND),
+            _seg("SPEAKER_01", None),
+        ]
+        roles = binder.bind(
+            segs,
+            voiceprint_map={
+                "SPEAKER_00": ("doctor", 0.6),
+                "SPEAKER_01": ("doctor", 0.9),
+            },
+        )
+        self.assertEqual(roles["SPEAKER_01"], "doctor")
+        self.assertEqual(binder.last_sources["SPEAKER_01"], "voiceprint")
+        self.assertNotEqual(roles["SPEAKER_00"], "doctor")
+
     def test_falls_back_to_content_when_no_voiceprint(self):
         binder = SpeakerRoleBinder()
         segs = [_seg("SPEAKER_00", SEGMENT_TYPE_MEDICAL_COMMAND)]
