@@ -26,6 +26,7 @@ from ai_engine.audio.types import (
     SEGMENT_TYPE_ASSISTANT_RESPONSE,
     SEGMENT_TYPE_FAMILY_INQUIRY,
     SEGMENT_TYPE_MEDICAL_COMMAND,
+    SEGMENT_TYPE_SYSTEM,
     SpeechSegment,
 )
 
@@ -62,6 +63,9 @@ class SpeakerRoleBinder:
 
         for seg in segments:
             if not seg.speaker:
+                continue
+            # 系统提示音不参与角色推断 (不计入任何 speaker 的发言统计)
+            if seg.segment_type == SEGMENT_TYPE_SYSTEM:
                 continue
             total_segments_per_speaker[seg.speaker] += 1
             counter = type_count_per_speaker.setdefault(seg.speaker, Counter())

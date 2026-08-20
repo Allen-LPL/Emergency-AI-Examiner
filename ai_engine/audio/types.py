@@ -23,6 +23,7 @@ SEGMENT_TYPE_MEDICAL_COMMAND = "medical_command"  # 医疗口令: 医生下达
 SEGMENT_TYPE_ASSISTANT_RESPONSE = "assistant_response"  # 护士应答
 SEGMENT_TYPE_FAMILY_INQUIRY = "family_inquiry"  # 家属沟通/病史询问
 SEGMENT_TYPE_NOISE = "noise"  # 噪音, 无效内容
+SEGMENT_TYPE_SYSTEM = "system"  # 系统提示音 (考核系统 TTS 机械音, 如"正确"/"请开始按压")
 SEGMENT_TYPE_UNKNOWN = "unknown"  # 兜底
 
 
@@ -32,6 +33,7 @@ SEGMENT_TYPES = {
     SEGMENT_TYPE_ASSISTANT_RESPONSE,
     SEGMENT_TYPE_FAMILY_INQUIRY,
     SEGMENT_TYPE_NOISE,
+    SEGMENT_TYPE_SYSTEM,
     SEGMENT_TYPE_UNKNOWN,
 }
 
@@ -129,6 +131,7 @@ __all__ = [
     "SEGMENT_TYPE_ASSISTANT_RESPONSE",
     "SEGMENT_TYPE_FAMILY_INQUIRY",
     "SEGMENT_TYPE_NOISE",
+    "SEGMENT_TYPE_SYSTEM",
     "SEGMENT_TYPE_UNKNOWN",
     "SEGMENT_TYPES",
 ]

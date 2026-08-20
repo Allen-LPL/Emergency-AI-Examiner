@@ -46,8 +46,13 @@ from ai_engine.audio.paraformer_asr import ParaformerASR
 from ai_engine.audio.preprocessor import AudioPreprocessor
 from ai_engine.audio.role_binder import SpeakerRoleBinder
 from ai_engine.audio.template_matcher import TemplateMatcher
+from ai_engine.audio.system_audio_filter import SystemAudioFilter
 from ai_engine.audio.text_cleaner import clean_asr_text, is_valid_text
-from ai_engine.audio.types import DiarizationSegment, SpeechSegment
+from ai_engine.audio.types import (
+    SEGMENT_TYPE_SYSTEM,
+    DiarizationSegment,
+    SpeechSegment,
+)
 from ai_engine.audio.vad import VoiceActivityDetector, VadSegment
 from ai_engine.audio.whisper_http_client import WhisperHTTPClient
 
@@ -139,6 +144,8 @@ class AudioPipeline:
         self.template_matcher = TemplateMatcher(
             min_similarity=min_template_similarity
         )
+        # 系统提示音过滤器 (话术集 yaml 驱动; 加载失败自动降级为不过滤)
+        self.system_audio_filter = SystemAudioFilter.from_yaml()
 
         self._log_diagnostics()
 
@@ -319,26 +326,34 @@ class AudioPipeline:
             if i in merged_text_map:
                 seg.raw_text = merged_text_map[i] or seg.raw_text
 
-        # ------ 阶段 6: 文本清洗 + 纠错 + 分类 ------
+        # ------ 阶段 6: 文本清洗 + 纠错 + 系统音过滤 + 分类 ------
         asr_success = 0
         asr_failed = 0
+        system_segments = 0
         cleaned_segments: list[SpeechSegment] = []
         for seg in speech_segments:
             cleaned = clean_asr_text(seg.raw_text)
             corrected = correct(cleaned)
-            if is_valid_text(corrected):
-                seg.text = corrected
-                seg.segment_type = classify_segment_type(corrected)
+            # 系统提示音过滤: 剔除系统音文案 + 幻听变体, 判定是否纯系统音段
+            human_text, _removed = self.system_audio_filter.strip(corrected)
+            if self.system_audio_filter.is_system_segment(corrected, human_text):
+                # 整段主要是系统音: 标 system, 保留净化文本供追溯, 下游 (角色/话术/评分) 排除
+                seg.text = human_text or None
+                seg.segment_type = SEGMENT_TYPE_SYSTEM
+                system_segments += 1
+            elif is_valid_text(human_text):
+                seg.text = human_text
+                seg.segment_type = classify_segment_type(human_text)
                 asr_success += 1
             else:
-                seg.text = corrected or None
+                seg.text = human_text or None
                 seg.segment_type = "unknown"
                 asr_failed += 1
             cleaned_segments.append(seg)
 
         logger.info(
             f"[AudioPipeline] ASR segments: {len(cleaned_segments)}, "
-            f"有效={asr_success}, 无效={asr_failed}"
+            f"有效={asr_success}, 无效={asr_failed}, 系统音={system_segments}"
         )
 
         # ------ 阶段 7: 角色绑定 ------
@@ -372,6 +387,7 @@ class AudioPipeline:
                 "asr_segments": len(speech_segments),
                 "asr_success": asr_success,
                 "asr_failed": asr_failed,
+                "system_segments": system_segments,
                 "matched_rules": len(events),
                 "fallback_speaker": not diar_ok,
             },
@@ -446,6 +462,7 @@ class AudioPipeline:
                 "asr_segments": 0,
                 "asr_success": 0,
                 "asr_failed": 0,
+                "system_segments": 0,
                 "matched_rules": 0,
                 "fallback_speaker": True,
             },
