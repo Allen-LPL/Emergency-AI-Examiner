@@ -17,7 +17,11 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from ai_engine.audio.types import AudioEvent, SpeechSegment
+from ai_engine.audio.types import (
+    SEGMENT_TYPE_SYSTEM,
+    AudioEvent,
+    SpeechSegment,
+)
 
 
 VOICE_TEMPLATES: dict[str, dict[str, Any]] = {
@@ -271,6 +275,9 @@ class TemplateMatcher:
         expected_role = rule.get("expected_role")
 
         for seg in segments:
+            # 系统提示音段不参与话术匹配 (避免系统音污染命中与评分)
+            if seg.segment_type == SEGMENT_TYPE_SYSTEM:
+                continue
             text = (seg.text or "").strip()
             if not text:
                 continue
