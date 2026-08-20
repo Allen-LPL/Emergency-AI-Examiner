@@ -74,7 +74,15 @@ class AIEngineConfig(BaseSettings):
     )
     enable_external_asr: bool = Field(
         default=True,
-        description="启用外部 ASR (FunASR WS + Whisper HTTP) 总开关",
+        description="启用外部 ASR (Whisper HTTP + 可选 FunASR WS) 总开关",
+    )
+    enable_funasr_ws: bool = Field(
+        default=False,
+        description=(
+            "是否启用 FunASR WS 一路 (默认关). CPU 上 630s 超时且质量满屏\"取\"幻听、"
+            "还留 3000s 僵尸线程拖累 worker; Whisper + 本地 Paraformer 已够. "
+            "由 AI_ENABLE_FUNASR_WS 控制."
+        ),
     )
 
     # Tencent Cloud ASR (录音文件识别, 异步任务接口) — 与 FunASR/Whisper 解耦的第三路冗余

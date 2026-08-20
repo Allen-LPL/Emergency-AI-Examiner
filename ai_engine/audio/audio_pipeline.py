@@ -72,6 +72,8 @@ class AudioPipeline:
         whisper_http_url: str = "http://172.28.0.1:9000/asr",
         whisper_http_timeout: int = 600,
         enable_external_asr: bool = True,
+        # FunASR WS 一路开关 (默认关: CPU 630s 超时且满屏"取"幻听, 无救)
+        enable_funasr_ws: bool = True,
         # 第三路: 腾讯云录音文件识别 (默认关闭, 凭证齐全才生效)
         enable_tencent_asr: bool = False,
         tencent_secret_id: str = "",
@@ -84,6 +86,7 @@ class AudioPipeline:
         self.sample_rate = sample_rate
         self.manual_speaker_role_map = manual_speaker_role_map
         self.enable_external_asr = enable_external_asr
+        self.enable_funasr_ws = enable_funasr_ws
 
         self.preprocessor = AudioPreprocessor(sample_rate=sample_rate)
 
@@ -221,10 +224,12 @@ class AudioPipeline:
         tencent_future: Future | None = None
         executor: ThreadPoolExecutor | None = None
 
-        # 计算所需线程数: 外部 ASR 2 路 (FunASR + Whisper) + 可选腾讯 1 路
+        # 计算所需线程数: Whisper 1 路 + 可选 FunASR WS 1 路 + 可选腾讯 1 路
         external_workers = 0
         if self.enable_external_asr:
-            external_workers += 2
+            external_workers += 1  # Whisper
+            if self.enable_funasr_ws:
+                external_workers += 1  # FunASR WS (默认关)
         if self.enable_tencent_asr and self.tencent_asr is not None:
             external_workers += 1
 
@@ -233,13 +238,15 @@ class AudioPipeline:
                 max_workers=external_workers, thread_name_prefix="ext_asr"
             )
             if self.enable_external_asr:
-                hotwords_json = get_funasr_ws_hotwords()
-                funasr_ws_future = executor.submit(
-                    self.funasr_ws.transcribe, preprocessed, hotwords_json,
-                )
                 whisper_future = executor.submit(
                     self.whisper_http.transcribe, preprocessed,
                 )
+                # FunASR WS 默认关: CPU 630s 超时 + 满屏"取" + 3000s 僵尸线程; 需要时经开关开启
+                if self.enable_funasr_ws:
+                    hotwords_json = get_funasr_ws_hotwords()
+                    funasr_ws_future = executor.submit(
+                        self.funasr_ws.transcribe, preprocessed, hotwords_json,
+                    )
             if self.enable_tencent_asr and self.tencent_asr is not None:
                 tencent_future = executor.submit(
                     self.tencent_asr.transcribe, preprocessed,
