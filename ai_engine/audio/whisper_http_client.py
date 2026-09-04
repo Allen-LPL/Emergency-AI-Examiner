@@ -17,6 +17,10 @@ import httpx
 from loguru import logger
 
 from ai_engine.audio.hotwords import get_whisper_initial_prompt
+from ai_engine.audio.whisper_watermark import (
+    load_watermark_phrases,
+    strip_watermarks,
+)
 
 __all__ = ["WhisperHTTPClient"]
 
@@ -65,9 +69,14 @@ class WhisperHTTPClient:
             # 这里做最后一道防线, 剥掉 (a) prompt 的开头/重复出现 (b) 任意 6-80 字短语连续重复 3+ 次.
             text = self._strip_prompt_leakage(text, initial_prompt)
             stripped_len = len(text)
+            # 字幕水印去除: 剥 prompt 复读之后再清 whisper 的 YouTube/字幕组水印幻听
+            # ("中文字幕由 Amara.org 社群提供" / "感谢观看请不吝点赞...明镜与点点栏目")
+            text = strip_watermarks(text, load_watermark_phrases())
+            dewatermark_len = len(text)
             elapsed = time.monotonic() - t0
             logger.info(
-                f"[WhisperHTTPClient] 转写成功: {raw_len}字 → 剥 prompt 复读后 {stripped_len}字, "
+                f"[WhisperHTTPClient] 转写成功: {raw_len}字 → 剥 prompt {stripped_len}字 "
+                f"→ 去水印后 {dewatermark_len}字, "
                 f"耗时={elapsed:.1f}s, language={language}, "
                 f"segments={len(segments)}"
             )

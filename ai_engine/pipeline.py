@@ -317,6 +317,7 @@ class ExaminationPipeline:
                 whisper_http_url=self.config.whisper_http_url,
                 whisper_http_timeout=self.config.whisper_http_timeout,
                 enable_external_asr=self.config.enable_external_asr,
+                enable_funasr_ws=self.config.enable_funasr_ws,
                 # 第三路腾讯 ASR (默认关闭, 由 AI_ENABLE_TENCENT_ASR + 凭证三件套控制)
                 enable_tencent_asr=self.config.enable_tencent_asr,
                 tencent_secret_id=self.config.tencent_secret_id,
